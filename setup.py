@@ -28,6 +28,8 @@ setuptools.setup(
         "transformers",
         "umap-learn",
         "scikit-learn",
+        "scipy",
+        "matplotlib",
         "tqdm",
         "sentencepiece",
         "protobuf"

@@ -21,14 +21,18 @@ Boa parte dos clubes, principalmente na base, não tem GPS para todos os atletas
 | **Times pela cor da camisa** (`sports/common/team_color.py`) | Separa os dois times e o árbitro de forma estável, mesmo com jogadores pequenos na imagem |
 | Calibração robusta do campo (`sports/common/calibration.py`) | Recusa projeções erradas e mantém o radar estável |
 | **Detecção de finalizações** (`sports/common/shots.py`) | Conta cada chute: quem, de onde, distância, ângulo e velocidade da bola |
+| **Pipeline único** (`sports/pipeline`) | Um comando, ou uma célula do Colab, faz tudo: rastreamento, times, radar, mapas de calor, distância, velocidade, sprints, posse e finalizações. Retoma de onde parou se a conexão cair |
 | Radar tático e exportação em JSON | Importa direto na aba Tático do **Soccer Scouting**, a plataforma de gestão de treino e carga que eu desenvolvo |
 
 ## Como usar
 
 Abra o notebook [`examples/soccer/notebooks/soccer_scouting.ipynb`](examples/soccer/notebooks/soccer_scouting.ipynb) no Google Colab com GPU T4. O passo a passo completo, os ajustes de qualidade e as limitações estão no [LEIAME em português](examples/soccer/LEIAME.md).
 
+Fora do Colab, pela linha de comando:
+
 ```bash
-pip install git+https://github.com/rodrigodezordi/sports.git
+pip install git+https://github.com/rodrigodezordi/sports.git ultralytics gdown
+python -m sports.pipeline analisar jogo.mp4 --saida resultados/meu-jogo
 python -m pytest tests
 ```
 
