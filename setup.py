@@ -24,6 +24,7 @@ setuptools.setup(
         "supervision>=0.26,<0.31",  # 0.31 removeu o ByteTrack
         "numpy",
         "pandas",
+        "scipy",
         "opencv-python",
         "transformers",
         "umap-learn",
