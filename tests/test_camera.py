@@ -55,3 +55,19 @@ def test_color_teams_split_and_referee_is_far():
     referee = [_player((200, 120, 40))]  # blue shirt
     assert clf.distance(referee)[0] > clf.threshold
     assert (clf.distance(red) < clf.threshold).all()
+
+
+def test_tracker_exposes_last_frame_to_reference():
+    ref = _scene()
+    tracker = CameraTracker(ref, np.eye(3), max_age=1)
+    m = np.array([[1.0, 0.0, -30.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    tracker.update(cv2.warpPerspective(ref, m, (640, 480)))
+    h = tracker.frame_to_reference_last
+    assert h is not None
+    p = (h @ [100.0, 100.0, 1.0])
+    assert np.allclose(p[:2] / p[2], [130, 100], atol=1.5)  # frame pixel -> reference pixel
+    blank = np.zeros_like(ref)
+    tracker.update(blank)
+    assert tracker.frame_to_reference_last is not None
+    tracker.update(blank)
+    assert tracker.frame_to_reference_last is None

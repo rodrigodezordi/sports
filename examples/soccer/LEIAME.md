@@ -53,6 +53,8 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
 | `COMPRIMENTO_M`, `LARGURA_M` | `105`, `68` | medidas do campo (padrão oficial). Se mudar, o notebook refaz a calibração com as novas medidas. `None` usa a estimativa feita pela imagem |
 | `TIMES_POR` | `"cor"` | separa os times pela cor da camisa. `"siglip"` é o método do tutorial, que mistura os times quando os jogadores aparecem pequenos |
 | `TEM_ARBITRO` | True | `False` faz quem o modelo marcar como árbitro virar jogador |
+| `COMPENSAR_CAMERA` | True | com `camera_fixa`, o rastreador trabalha nos pixels da imagem de referência: quando a câmera gira ou dá zoom, os jogadores não "pulam" e trocam menos de ID |
+| `SUAVIZAR_S` | `1.0` | suaviza a trajetória de cada ID no campo (Savitzky-Golay de ~1 s) antes de medir distância e de exportar as posições. `0` desliga |
 
 **Outra câmera:** marque alguns pontos das linhas (lateral de perto, linha do meio, círculo central e, se der, a grande área) num quadro do vídeo, como em `calibracao/pontos_campo_treino.json`, e rode `python calibracao/calibrar.py pontos.json quadro.png minha_camera.json`. Use `--comprimento` e `--largura` se souber as medidas daquele campo. Depois aponte `ARQ_CALIBRACAO` para o arquivo novo e ajuste `COMPRIMENTO_M` e `LARGURA_M`.
 
@@ -70,6 +72,13 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
   (árvores, prédios, placas) com a referência.
 - `sports/common/team_color.py`: `ColorTeamClassifier`. Separa os times pela cor da camisa,
   tirando a grama em volta do jogador, e diz quando a camisa não é de nenhum dos dois (árbitro).
+- `sports/common/tracking.py`: `CameraMotionTracker`. Roda o ByteTrack nos pixels da imagem de
+  referência da calibração (com a homografia que o `CameraTracker` já calcula), então o giro e o
+  zoom da câmera não quebram o rastreamento.
+- `sports/common/smooth.py`: `smooth_tracks` e `distance_by_track`. Filtro Savitzky-Golay de ~1 s
+  em cada trecho contínuo de cada ID (o mesmo do projeto SoccerMap sobre o SoccerTrack v2), com
+  velocidade pela derivada do filtro. Um salto acima de 12 m/s (troca de ID) começa um trecho novo.
+  A distância é a soma da velocidade suavizada, sem a tremida da caixa do detector.
 - `tests/`: testes com trajetórias, imagens e camisas simuladas (`python -m pytest tests`).
 
 ## Limitações
@@ -80,7 +89,11 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
   isso acontece pode ficar de fora. O próximo passo é o detector dedicado de bola
   (`notebooks/train_ball_detector.ipynb`).
 - **IDs ≠ nomes:** o rastreador dá números, e eles podem trocar quando jogadores se
-  cruzam.
+  cruzam. A compensação de câmera tira as trocas causadas pelo giro da câmera, não as de
+  jogadores que se cruzam.
+- **Suavização:** as posições vão para o arquivo a cada 0,2 s (`DADOS_POR_SEG`), e é nelas que a
+  suavização roda. A janela de 1 s foi escolhida pelo SoccerMap em outro tipo de dado e ainda não
+  foi conferida contra GPS.
 - **Medidas do campo:** a câmera do treino está calibrada com o padrão oficial, 105 × 68 m.
   Se o campo real for diferente, distâncias e velocidades saem proporcionalmente erradas:
   coloque as medidas certas em `COMPRIMENTO_M` e `LARGURA_M`.

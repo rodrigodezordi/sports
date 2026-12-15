@@ -109,7 +109,17 @@ class CameraTracker:
     def reset(self) -> None:
         self._key = None          # (features, frame -> reference homography)
         self._last = None
+        self._last_h = None       # frame -> reference homography of the last good frame
         self._age = 10 ** 9
+
+    @property
+    def frame_to_reference_last(self) -> Optional[np.ndarray]:
+        """
+        Frame -> reference homography from the last `update` call: the one of
+        that frame, or the last good one while it is still within `max_age`.
+        Used by `CameraMotionTracker` to cancel the pan and zoom before tracking.
+        """
+        return self._last_h if self._age <= self.max_age else None
 
     def _features(self, image: np.ndarray):
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
@@ -151,9 +161,10 @@ class CameraTracker:
 
     def update(self, frame: np.ndarray) -> Optional[HomographyTransformer]:
         """Calibration for this frame, falling back to a recent good one."""
-        transformer = self.compute(frame)
-        if transformer is not None:
-            self._last, self._age = transformer, 0
+        h = self.frame_to_reference(frame)
+        if h is not None:
+            transformer = HomographyTransformer(self.image_to_pitch @ h)
+            self._last, self._last_h, self._age = transformer, h, 0
             return transformer
         self._age += 1
         return self._last if self._age <= self.max_age else None
