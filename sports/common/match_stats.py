@@ -33,9 +33,11 @@ class TimelineConfig:
     momentum_bins: int = 120           # bars in the momentum chart
     momentum_window_s: Optional[float] = None   # None = adapts to the length of the video
     max_step_speed_ms: float = 11.0    # distance: faster steps are ID swaps, ignored
-    # final-third line: `final_third_line_m` metres from the goal line (penalty area 16.5 m + 3 m);
-    # None = `final_third_frac` of the pitch towards the opponent goal
-    final_third_line_m: Optional[float] = 19.5
+    # the pitch split in `pitch_zones` equal vertical strips; the final third is the last strip
+    # (5 strips = 4 lines, the last one 21 m from the goal line on a 105 m pitch).
+    # `final_third_line_m` (metres from the goal line) overrides it; both None = `final_third_frac`
+    pitch_zones: Optional[int] = 5
+    final_third_line_m: Optional[float] = None
     final_third_frac: float = 2 / 3
     final_third_rearm_m: float = 7.0     # a new entry only after the ball came back this far behind the line
     final_third_min_gap_s: float = 3.0
@@ -360,8 +362,8 @@ class MatchTimeline:
     def _final_third(self):
         """
         Entry into the final third: a player of the team has the ball (within
-        `possession_radius_m`) past the final-third line (`final_third_line_m`
-        from the goal it attacks, by default 3 m before the penalty area).
+        `possession_radius_m`) in the last of the `pitch_zones` equal strips
+        towards the goal it attacks (or past `final_third_line_m`).
         Another entry of the same team only counts after the ball went back
         `final_third_rearm_m` behind the line or the other team had it.
         """
@@ -390,9 +392,19 @@ class MatchTimeline:
     def final_third_depth(self) -> float:
         """Share of the pitch, from a team's own goal line, where its final third starts."""
         m = self.config.final_third_line_m
-        if m is None:
-            return float(self.config.final_third_frac)
-        return float(np.clip(1 - m / self.length_m, 0.5, 1.0))
+        if m is not None:
+            return float(np.clip(1 - m / self.length_m, 0.5, 1.0))
+        if self.config.pitch_zones:
+            return 1 - 1 / self.config.pitch_zones
+        return float(self.config.final_third_frac)
+
+    def zone_lines_m(self) -> List[float]:
+        """x (metres) of the lines drawn on the 2D map: the zone borders, or the final-third lines."""
+        if self.config.final_third_line_m is None and self.config.pitch_zones:
+            n = self.config.pitch_zones
+            return [self.length_m * i / n for i in range(1, n)]
+        ft = self.final_third_depth() * self.length_m
+        return [self.length_m - ft, ft]
 
     def attack_right_at(self, t: float, team: int) -> bool:
         """Whether `team` attacks the goal at x = length at time `t`."""

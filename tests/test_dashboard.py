@@ -73,8 +73,8 @@ def test_render(layout):
 
 def test_final_third_entries():
     # team 0 lines up on the left (attacks the right goal); one of its players carries
-    # the ball from x = 50 to x = 92, back to 40, to x = 80 (short of the line 3 m before
-    # the penalty area, x = 85.5) and in again: two entries
+    # the ball from x = 50 to x = 92, back to 40, to x = 80 (short of the last of 5 equal
+    # strips, x = 84) and in again: two entries
     dados = [{"t": t / 5, "p": [[1, 0, 20.0, 30.0, 0], [2, 0, 30.0, 40.0, 0], [3, 1, 80.0, 30.0, 0],
                                 [4, 1, 90.0, 40.0, 0]], "b": None} for t in range(0, 5 * 30)]
     xs = np.r_[np.linspace(50, 92, 5 * FPS), np.linspace(92, 40, 5 * FPS), np.linspace(40, 80, 5 * FPS),
@@ -83,7 +83,8 @@ def test_final_third_entries():
             for f, x in enumerate(xs)]
     tl = MatchTimeline(dados, bola, 105, 68)
     assert [e["team"] for e in tl.final_third] == [0, 0]
-    assert tl.final_third[0]["x"] == pytest.approx(85.5, abs=1.0)
+    assert tl.final_third[0]["x"] == pytest.approx(84, abs=1.0)
+    assert tl.zone_lines_m() == pytest.approx([21, 42, 63, 84])
     assert tl.final_third[1]["t"] > 20
     assert tl.stats_at(tl.final_third[0]["t"] - 0.1)["final_third"] == [0, 0]
     assert tl.stats_at(tl.ball_t[-1])["final_third"] == [2, 0]

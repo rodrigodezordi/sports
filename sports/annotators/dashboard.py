@@ -181,9 +181,8 @@ class MatchDashboard:
         cv2.circle(img, tuple(c), max(2, lw + 1), PITCH_LINE, -1, cv2.LINE_AA)
         for px in (self.pitch.penalty_spot_distance / 100, L - self.pitch.penalty_spot_distance / 100):
             cv2.circle(img, tuple(self._to_px([px, Wd / 2])[0].astype(int)), max(2, lw + 1), PITCH_LINE, -1, cv2.LINE_AA)
-        # the final-third lines (dashed), for the final-third entries
-        ft = self.tl.final_third_depth() * L
-        for xt in (L - ft, ft):
+        # the zone lines (dashed): the last strip on each side is the final third
+        for xt in self.tl.zone_lines_m():
             for y0 in np.arange(0, Wd, 2.0):
                 p1 = self._to_px([xt, y0])[0].astype(int)
                 p2 = self._to_px([xt, min(y0 + 1.0, Wd)])[0].astype(int)
