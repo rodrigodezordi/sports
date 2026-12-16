@@ -57,7 +57,9 @@ class PitchCalibrator:
         config: Optional[SoccerPitchConfiguration] = None,
         confidence_threshold: float = 0.5,
         min_std: float = 300.0,
-        max_age: int = 30
+        max_age: int = 30,
+        ransac_threshold: Optional[float] = 100.0,
+        min_inliers: int = 6
     ) -> None:
         """
         Args:
@@ -67,11 +69,19 @@ class PitchCalibrator:
             min_std (float): See `points_well_spread`.
             max_age (int): How many consecutive failed updates the last good
                 calibration is still returned for. 0 disables reuse.
+            ransac_threshold (Optional[float]): Keypoints farther than this
+                from where the others put them (pitch units, 100 = 1 m) are
+                dropped before the homography is fitted: the model often
+                places a few points wrongly (e.g. the 6-yard box for the
+                penalty box). None fits all points, as before.
+            min_inliers (int): Minimum keypoints that agree with each other.
         """
         self.config = config or SoccerPitchConfiguration()
         self.confidence_threshold = confidence_threshold
         self.min_std = min_std
         self.max_age = max_age
+        self.ransac_threshold = ransac_threshold
+        self.min_inliers = min_inliers
         self.reset()
 
     def reset(self) -> None:
@@ -91,12 +101,22 @@ class PitchCalibrator:
             return None
         mask = confidence[0] > self.confidence_threshold
         target = np.array(self.config.vertices, dtype=np.float32)[mask]
+        source = np.asarray(key_points.xy[0], dtype=np.float32)[mask]
         if not points_well_spread(target, self.min_std):
             return None
+        if self.ransac_threshold is not None:
+            import cv2
+            if len(source) < self.min_inliers:
+                return None
+            h, inl = cv2.findHomography(source, target, cv2.RANSAC, self.ransac_threshold)
+            if h is None or inl is None or int(inl.sum()) < self.min_inliers:
+                return None
+            keep = inl.ravel().astype(bool)
+            source, target = source[keep], target[keep]
+            if not points_well_spread(target, self.min_std):
+                return None
         try:
-            return ViewTransformer(
-                source=key_points.xy[0][mask].astype(np.float32),
-                target=target)
+            return ViewTransformer(source=source, target=target)
         except ValueError:
             return None
 
