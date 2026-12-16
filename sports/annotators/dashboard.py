@@ -181,6 +181,12 @@ class MatchDashboard:
         cv2.circle(img, tuple(c), max(2, lw + 1), PITCH_LINE, -1, cv2.LINE_AA)
         for px in (self.pitch.penalty_spot_distance / 100, L - self.pitch.penalty_spot_distance / 100):
             cv2.circle(img, tuple(self._to_px([px, Wd / 2])[0].astype(int)), max(2, lw + 1), PITCH_LINE, -1, cv2.LINE_AA)
+        # the thirds of the pitch (dashed), for the final-third entries
+        for xt in (L / 3, 2 * L / 3):
+            for y0 in np.arange(0, Wd, 2.0):
+                p1 = self._to_px([xt, y0])[0].astype(int)
+                p2 = self._to_px([xt, min(y0 + 1.0, Wd)])[0].astype(int)
+                cv2.line(img, tuple(p1), tuple(p2), (150, 150, 150), max(1, lw - 1), cv2.LINE_AA)
         # goals
         gw = 7.32 / 2
         for gx, d in ((0, -1.2), (L, 1.2)):
@@ -301,6 +307,7 @@ class MatchDashboard:
             return f"{100 * st['passes_ok'][k] / n:.0f}%" if n else "-"
         rows = [("Finalizações", st["shots"][0], st["shots"][1]),
                 ("Na direção do gol", st["on_target"][0], st["on_target"][1]),
+                ("Entradas no último terço", st["final_third"][0], st["final_third"][1]),
                 ("Passes certos", st["passes_ok"][0], st["passes_ok"][1]),
                 ("Precisão de passe", acc(0), acc(1)),
                 ("Distância (km)", f"{st['distance_km'][0]:.1f}", f"{st['distance_km'][1]:.1f}")]
@@ -397,7 +404,8 @@ class MatchDashboard:
         x += gap
         tx.add((x, h1 // 2), _fmt_clock(t - self.clock_offset_s), fs, MUTED, False, "lm")
         if ev:
-            label = {"goal": "GOL", "shot_on": "Finalização na direção do gol", "shot_off": "Finalização para fora"}[ev["kind"]]
+            label = {"goal": "GOL", "shot_on": "Finalização na direção do gol", "shot_off": "Finalização para fora",
+                     "final_third": "Entrada no último terço"}[ev["kind"]]
             col = self.cols[ev["team"]]
             img[h1:] = CARD
             cv2.rectangle(img, (0, h1), (max(3, int(5 * u)), h - 1), col, -1)

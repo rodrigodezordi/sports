@@ -69,3 +69,19 @@ def test_render(layout):
         out = d.render(frame, t)
         assert out.shape == (d.out_h, d.out_w, 3)
     assert d.out_h == (360 + d.band_h if layout == "abaixo" else 360) and d.out_h % 2 == 0
+
+
+def test_final_third_entries():
+    # team 0 lines up on the left (attacks the right goal); one of its players carries
+    # the ball from x = 50 to x = 85, back to 40, and in again: two entries
+    dados = [{"t": t / 5, "p": [[1, 0, 20.0, 30.0, 0], [2, 0, 30.0, 40.0, 0], [3, 1, 80.0, 30.0, 0],
+                                [4, 1, 90.0, 40.0, 0]], "b": None} for t in range(0, 5 * 30)]
+    xs = np.r_[np.linspace(50, 85, 5 * FPS), np.linspace(85, 40, 5 * FPS), np.linspace(40, 80, 5 * FPS)]
+    bola = [dict(frame=f, t=f / FPS, x_m=float(x), y_m=34.0, owner_id=2, owner_team=0, owner_dist_m=0.5)
+            for f, x in enumerate(xs)]
+    tl = MatchTimeline(dados, bola, 105, 68)
+    assert [e["team"] for e in tl.final_third] == [0, 0]
+    assert tl.final_third[0]["x"] == pytest.approx(70, abs=1.5)
+    assert tl.stats_at(tl.final_third[0]["t"] - 0.1)["final_third"] == [0, 0]
+    assert tl.stats_at(tl.ball_t[-1])["final_third"] == [2, 0]
+    assert tl.last_event(tl.final_third[1]["t"] + 1)["kind"] == "final_third"

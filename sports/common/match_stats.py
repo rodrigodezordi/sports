@@ -33,6 +33,9 @@ class TimelineConfig:
     momentum_bins: int = 120           # bars in the momentum chart
     momentum_window_s: Optional[float] = None   # None = adapts to the length of the video
     max_step_speed_ms: float = 11.0    # distance: faster steps are ID swaps, ignored
+    final_third_frac: float = 2 / 3    # ball past this share of the pitch towards the opponent goal
+    final_third_rearm_frac: float = 0.6  # a new entry only after the ball came back behind this
+    final_third_min_gap_s: float = 3.0
 
 
 def _team_frames(dados):
@@ -124,6 +127,7 @@ class MatchTimeline:
         self._distance()
         self._control_share()
         self._momentum()
+        self._final_third()
 
     # ---------- positions ----------
     def _velocities(self):
@@ -314,6 +318,7 @@ class MatchTimeline:
         dur = max(self.t_end - self.t_start, 1.0)
         nb = max(10, c.momentum_bins)
         self.momentum_edges = np.linspace(self.t_start, self.t_end if self.t_end > self.t_start else self.t_start + 1, nb + 1)
+        self._team0_left = np.full(len(self.ball_t), True)
         if not len(self.ball_t):
             self.momentum = np.zeros(nb)
             return
@@ -329,6 +334,7 @@ class MatchTimeline:
             a, b = np.searchsorted(self.t, [tb - win * 2, tb + win * 2])
             mx = np.nanmean(mean_x[a:b], axis=0) if b > a else np.array([np.nan, np.nan])
             team0_left[kb] = not (mx[0] > mx[1])   # nan -> keep left
+        self._team0_left = team0_left
         depth = self.ball_xy[:, 0] / self.length_m           # 0 = left goal, 1 = right goal
         val = np.zeros(len(self.ball_t))
         for k, sign in ((0, 1.0), (1, -1.0)):
@@ -347,11 +353,46 @@ class MatchTimeline:
         peak = np.abs(mom).max()
         self.momentum = mom / peak if peak > 0 else mom
 
+    # ---------- final third ----------
+    def _final_third(self):
+        """
+        Entry into the final third: a player of the team has the ball (within
+        `possession_radius_m`) past `final_third_frac` of the pitch towards the
+        goal it attacks. Another entry of the same team only counts after the
+        ball went back behind `final_third_rearm_frac` or the other team had it.
+        """
+        c = self.config
+        self.final_third = []
+        if not len(self.ball_t):
+            self._ft_t = np.zeros(0)
+            return
+        depth = self.ball_xy[:, 0] / self.length_m
+        armed, last = [True, True], [-np.inf, -np.inf]
+        for i, t in enumerate(self.ball_t):
+            for k in (0, 1):
+                right = self._team0_left[i] if k == 0 else not self._team0_left[i]
+                prog = depth[i] if right else 1 - depth[i]
+                if prog < c.final_third_rearm_frac or self.ball_team[i] == 1 - k:
+                    armed[k] = True
+                if (armed[k] and self.ball_team[i] == k and prog >= c.final_third_frac
+                        and t - last[k] >= c.final_third_min_gap_s):
+                    self.final_third.append({"t": float(t), "team": k, "x": float(self.ball_xy[i, 0]),
+                                             "y": float(self.ball_xy[i, 1])})
+                    armed[k], last[k] = False, t
+        self._ft_t = np.asarray([e["t"] for e in self.final_third], float)
+
+    def attack_right_at(self, t: float, team: int) -> bool:
+        """Whether `team` attacks the goal at x = length at time `t`."""
+        if not len(self.ball_t):
+            return team == 0
+        k = int(np.clip(np.searchsorted(self.ball_t, t), 0, len(self.ball_t) - 1))
+        return bool(self._team0_left[k]) if team == 0 else not bool(self._team0_left[k])
+
     # ---------- counters ----------
     def stats_at(self, t: float) -> Dict[str, List[float]]:
         """Counters per team up to time `t`."""
         out = {"shots": [0, 0], "on_target": [0, 0], "passes": [0, 0], "passes_ok": [0, 0],
-               "distance_km": [0.0, 0.0], "goals": [0, 0]}
+               "distance_km": [0.0, 0.0], "goals": [0, 0], "final_third": [0, 0]}
         for s in self.shots:
             if s["t"] > t:
                 break
@@ -360,6 +401,8 @@ class MatchTimeline:
         for p in self.passes[:int(np.searchsorted(self._pass_t, t, side="right"))]:
             out["passes"][p["team"]] += 1
             out["passes_ok"][p["team"]] += int(p["completed"])
+        for e in self.final_third[:int(np.searchsorted(self._ft_t, t, side="right"))]:
+            out["final_third"][e["team"]] += 1
         for gt, tm in self.goals:
             if gt <= t and tm in (0, 1):
                 out["goals"][tm] += 1
@@ -369,8 +412,10 @@ class MatchTimeline:
         return out
 
     def last_event(self, t: float, within_s: float = 2.5) -> Optional[Dict]:
-        """Most recent shot or goal in the last `within_s` seconds."""
+        """Most recent goal, shot or final-third entry in the last `within_s` seconds (in that priority)."""
         ev = [{"t": s["t"], "team": s["team"], "kind": "shot_on" if s["on_target"] else "shot_off"} for s in self.shots]
         ev += [{"t": g, "team": tm, "kind": "goal"} for g, tm in self.goals]
+        ev += [{"t": e["t"], "team": e["team"], "kind": "final_third"} for e in self.final_third]
         ev = [e for e in ev if t - within_s <= e["t"] <= t]
-        return max(ev, key=lambda e: (e["t"], e["kind"] == "goal")) if ev else None
+        rank = {"goal": 2, "shot_on": 1, "shot_off": 1, "final_third": 0}
+        return max(ev, key=lambda e: (rank[e["kind"]], e["t"])) if ev else None
