@@ -34,9 +34,9 @@ class TimelineConfig:
     momentum_window_s: Optional[float] = None   # None = adapts to the length of the video
     max_step_speed_ms: float = 11.0    # distance: faster steps are ID swaps, ignored
     # the pitch split in `pitch_zones` equal vertical strips; the final third is the last strip
-    # (5 strips = 4 lines, the last one 21 m from the goal line on a 105 m pitch).
+    # (4 strips = 3 lines, the last one 26.25 m from the goal line on a 105 m pitch).
     # `final_third_line_m` (metres from the goal line) overrides it; both None = `final_third_frac`
-    pitch_zones: Optional[int] = 5
+    pitch_zones: Optional[int] = 4
     final_third_line_m: Optional[float] = None
     final_third_frac: float = 2 / 3
     final_third_rearm_m: float = 7.0     # a new entry only after the ball came back this far behind the line
