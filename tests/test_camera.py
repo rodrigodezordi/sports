@@ -71,3 +71,25 @@ def test_tracker_exposes_last_frame_to_reference():
     assert tracker.frame_to_reference_last is not None
     tracker.update(blank)
     assert tracker.frame_to_reference_last is None
+
+
+def test_tracker_with_several_references_for_a_panning_camera(tmp_path):
+    # two views of a wide scene that do not overlap, each with its own calibration
+    wide = _scene(seed=3, size=(480, 1400))
+    left, right = wide[:, :640].copy(), wide[:, 760:].copy()
+    to_pitch_left = np.diag([10.0, 10.0, 1.0])
+    to_pitch_right = np.array([[10.0, 0, 7600.0], [0, 10.0, 0], [0, 0, 1.0]])  # starts 760 px further
+    tracker = CameraTracker(left, to_pitch_left, extra_references=[(right, to_pitch_right)])
+    m = np.array([[1.0, 0.0, -20.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    for view, x0 in ((right, 760), (left, 0)):
+        vt = tracker.update(cv2.warpPerspective(view, m, (640, 480)))
+        assert vt is not None
+        got = vt.transform_points(np.array([[300.0, 200.0]], np.float32))[0]
+        assert np.allclose(got, [(x0 + 320) * 10, 2000], atol=20)
+    # saved and loaded back with every reference
+    from sports.common.camera import save_calibration
+    arq = str(tmp_path / "veo.json")
+    save_calibration(arq, left, to_pitch_left, 105, 68, extra_references=[(right, to_pitch_right)])
+    again = CameraTracker.from_file(arq)
+    assert len(again.references) == 2
+    assert again.update(cv2.warpPerspective(right, m, (640, 480))) is not None

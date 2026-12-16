@@ -60,6 +60,8 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
 
 **Outra câmera:** marque alguns pontos das linhas (lateral de perto, linha do meio, círculo central e, se der, a grande área) num quadro do vídeo, como em `calibracao/pontos_campo_treino.json`, e rode `python calibracao/calibrar.py pontos.json quadro.png minha_camera.json`. Use `--comprimento` e `--largura` se souber as medidas daquele campo. Depois aponte `ARQ_CALIBRACAO` para o arquivo novo e ajuste `COMPRIMENTO_M` e `LARGURA_M`.
 
+**Câmera Veo (ou outra que gira para acompanhar a jogada):** a câmera fica parada num ponto, mas mostra partes bem diferentes do campo, então uma imagem de referência só não basta. `calibracao/calibrar_veo.py` liga todos os quadros do vídeo entre si pelo fundo (arquibancada, árvores, placas), acha a posição da câmera com as linhas marcadas em alguns quadros e grava ~12 imagens de referência, cada uma com a sua calibração. Já calibrado: **Estádio Os Pioneiros (Pato Branco)**, câmera Veo na lateral, no meio do campo, a ~3,4 m da linha e ~5 m de altura (`calibracao/pioneiros_veo.json`, pontos em `pontos_pioneiros_veo.json`). Para usar, troque `ARQ_CALIBRACAO` pela linha comentada na célula 3. Se a câmera for montada em outro lugar num outro jogo, rode de novo: `python calibracao/calibrar_veo.py video.mp4 pontos.json saida.json`, marcando os pontos nos quadros daquele vídeo (quadro k = segundo 2k).
+
 ## O que este fork acrescenta à biblioteca
 
 - `sports/common/calibration.py`: `PitchCalibrator`. Calibra o campo a partir dos
@@ -71,7 +73,8 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
   direção para a boca do gol. Os limites ficam em `ShotDetectorConfig`.
 - `sports/common/camera.py`: `CameraTracker`. Para câmera fixa que gira e dá zoom: calibra uma
   vez numa imagem de referência e, a cada quadro, acha a posição da câmera comparando a imagem
-  (árvores, prédios, placas) com a referência.
+  (árvores, prédios, placas) com a referência. Aceita várias referências (câmera Veo): cada
+  quadro é comparado primeiro com a que funcionou por último.
 - `sports/common/team_color.py`: `ColorTeamClassifier`. Separa os times pela cor da camisa,
   tirando a grama em volta do jogador, e diz quando a camisa não é de nenhum dos dois (árbitro).
 - `sports/common/tracking.py`: `CameraMotionTracker` e `FrameMotionEstimator`. Mede o movimento da

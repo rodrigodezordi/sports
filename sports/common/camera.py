@@ -68,7 +68,9 @@ class CameraTracker:
         n_features: int = 3000,
         min_inliers_reference: int = 60,
         min_inliers_keyframe: int = 30,
-        max_age: int = 30
+        max_age: int = 30,
+        extra_references: Sequence[Tuple[np.ndarray, npt.NDArray[np.float64]]] = (),
+        max_references_per_frame: int = 3
     ) -> None:
         """
         Args:
@@ -81,6 +83,13 @@ class CameraTracker:
             min_inliers_keyframe: Matches needed to chain through the last
                 good frame when the reference is out of view.
             max_age: Failed frames for which the last good result is reused.
+            extra_references: More (image, image_to_pitch) pairs of the same
+                camera pointing elsewhere, for a camera that pans over the
+                whole pitch (Veo): each frame is matched to the reference that
+                worked last, then to the others.
+            max_references_per_frame: References tried per frame (the last
+                one that worked first), so a frame that matches none of them
+                stays fast.
         """
         self.orb = cv2.ORB_create(n_features)
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
@@ -90,6 +99,11 @@ class CameraTracker:
         self.min_inliers_keyframe = min_inliers_keyframe
         self.max_age = max_age
         self.reference = self._features(reference)
+        self.references = [(self.reference, self.image_to_pitch)] + [
+            (self._features(img), np.asarray(h, dtype=np.float64)) for img, h in extra_references]
+        self.max_references_per_frame = max(1, max_references_per_frame)
+        self._order = list(range(len(self.references)))
+        self._pitch_to_reference = np.linalg.inv(self.image_to_pitch)
         self.reset()
 
     @classmethod
@@ -101,13 +115,20 @@ class CameraTracker:
         if image is None:
             raise FileNotFoundError(cal["imagem"])
         kwargs.setdefault("ignore", cal.get("ignorar_px", ()))
+        extra = []
+        for ref in cal.get("referencias", [])[1:]:   # the first one is "imagem"
+            img = cv2.imread(os.path.join(os.path.dirname(path), ref["imagem"]))
+            if img is None:
+                raise FileNotFoundError(ref["imagem"])
+            extra.append((img, ref["homografia_px_para_cm"]))
+        kwargs.setdefault("extra_references", extra)
         tracker = cls(image, cal["homografia_px_para_cm"], **kwargs)
         tracker.pitch_length_m = cal.get("comprimento_m")
         tracker.pitch_width_m = cal.get("largura_m")
         return tracker
 
     def reset(self) -> None:
-        self._key = None          # (features, frame -> reference homography)
+        self._key = None          # (features, frame -> pitch homography) of the last good frame
         self._last = None
         self._last_h = None       # frame -> reference homography of the last good frame
         self._age = 10 ** 9
@@ -140,31 +161,47 @@ class CameraTracker:
             return None, 0
         return h, int(inliers.sum())
 
-    def frame_to_reference(self, frame: np.ndarray) -> Optional[np.ndarray]:
-        """Homography from this frame to the reference image, or None."""
+    def frame_to_pitch(self, frame: np.ndarray) -> Optional[np.ndarray]:
+        """Homography from this frame to the pitch (cm), or None."""
         cur = self._features(frame)
-        h, n = self._match(cur, self.reference)
-        if h is not None and n >= self.min_inliers_reference:
-            self._key = (cur, h)
-            return h
+        for i in self._order[:self.max_references_per_frame]:
+            feats, to_pitch = self.references[i]
+            h, n = self._match(cur, feats)
+            if h is not None and n >= self.min_inliers_reference:
+                if len(self._order) > 1:   # next frame tries this reference first
+                    self._order.remove(i)
+                    self._order.insert(0, i)
+                m = to_pitch @ h
+                self._key = (cur, m)
+                return m
+        if len(self._order) > self.max_references_per_frame:
+            # rotate the others, so every reference gets tried within a few frames
+            head, rest = self._order[:1], self._order[1:]
+            k = self.max_references_per_frame - 1
+            self._order = head + rest[k:] + rest[:k]
         if self._key is not None:
             h, n = self._match(cur, self._key[0])
             if h is not None and n >= self.min_inliers_keyframe:
-                h = self._key[1] @ h
-                self._key = (cur, h)
-                return h
+                m = self._key[1] @ h
+                self._key = (cur, m)
+                return m
         return None
 
+    def frame_to_reference(self, frame: np.ndarray) -> Optional[np.ndarray]:
+        """Homography from this frame to the (first) reference image, or None."""
+        m = self.frame_to_pitch(frame)
+        return None if m is None else self._pitch_to_reference @ m
+
     def compute(self, frame: np.ndarray) -> Optional[HomographyTransformer]:
-        h = self.frame_to_reference(frame)
-        return None if h is None else HomographyTransformer(self.image_to_pitch @ h)
+        m = self.frame_to_pitch(frame)
+        return None if m is None else HomographyTransformer(m)
 
     def update(self, frame: np.ndarray) -> Optional[HomographyTransformer]:
         """Calibration for this frame, falling back to a recent good one."""
-        h = self.frame_to_reference(frame)
-        if h is not None:
-            transformer = HomographyTransformer(self.image_to_pitch @ h)
-            self._last, self._last_h, self._age = transformer, h, 0
+        m = self.frame_to_pitch(frame)
+        if m is not None:
+            transformer = HomographyTransformer(m)
+            self._last, self._last_h, self._age = transformer, self._pitch_to_reference @ m, 0
             return transformer
         self._age += 1
         return self._last if self._age <= self.max_age else None
@@ -177,17 +214,31 @@ def save_calibration(
     length_m: float,
     width_m: float,
     ignore: Sequence[Sequence[int]] = (),
-    description: str = ""
+    description: str = "",
+    extra_references: Sequence[Tuple[np.ndarray, npt.NDArray[np.float64]]] = ()
 ) -> None:
-    """Writes `path` (JSON) and the reference image next to it."""
+    """
+    Writes `path` (JSON) and the reference image next to it. With
+    `extra_references` (a camera that pans over the whole pitch), every image
+    is saved too and listed in "referencias", the first one included.
+    """
     folder = os.path.dirname(path) or "."
     os.makedirs(folder, exist_ok=True)
     name = os.path.splitext(os.path.basename(path))[0] + ".jpg"
     cv2.imwrite(os.path.join(folder, name), reference, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    refs = []
+    if extra_references:
+        stem = os.path.splitext(name)[0]
+        refs.append({"imagem": name, "homografia_px_para_cm": np.asarray(image_to_pitch).tolist()})
+        for k, (img, h) in enumerate(extra_references, start=2):
+            nm = f"{stem}_{k:02d}.jpg"
+            cv2.imwrite(os.path.join(folder, nm), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            refs.append({"imagem": nm, "homografia_px_para_cm": np.asarray(h).tolist()})
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"descricao": description, "imagem": name,
                    "comprimento_m": round(float(length_m), 1),
                    "largura_m": round(float(width_m), 1),
                    "homografia_px_para_cm": np.asarray(image_to_pitch).tolist(),
-                   "ignorar_px": [list(map(int, r)) for r in ignore]},
+                   "ignorar_px": [list(map(int, r)) for r in ignore],
+                   **({"referencias": refs} if refs else {})},
                   fh, indent=1, ensure_ascii=False)
