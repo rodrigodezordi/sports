@@ -3,7 +3,7 @@ import numpy as np
 from sports.common.shots import detect_shots
 
 FPS = 25
-PLAYERS = {7: (0, (95, 35)), 9: (1, (60, 20)), 3: (0, (80, 50)), 4: (1, (100, 60))}
+PLAYERS = {7: (0, (95, 35)), 9: (1, (60, 20)), 3: (0, (80, 50)), 4: (1, (100, 60)), 5: (0, (75, 41))}
 
 
 def _segment(log, f0, n, start, vel, rng):
@@ -50,3 +50,42 @@ def test_team_override_and_empty_log():
     shots = detect_shots(_match(), FPS, 120, 70, team_of={7: 1, 4: 0})
     assert shots.team.tolist() == [1, 0]
     assert detect_shots([], FPS, 120, 70).empty
+
+
+def _holds_then(log_segments):
+    rng = np.random.default_rng(2)
+    log = []
+    for args in log_segments:
+        _segment(log, *args, rng)
+    return log
+
+
+def test_detection_jump_is_not_a_shot():
+    # player 7 holds the ball; for 4 frames the detector picks a white object
+    # 6 m away towards the goal, then the real ball again
+    log = _holds_then([(0, 25, (95.5, 35), (0, 0))])
+    for f in range(25, 29):
+        log.append(dict(frame=f, t=f / FPS, x_m=101.5, y_m=35.5, owner_id=7, owner_team=0, owner_dist_m=6.0))
+    log += _holds_then([(29, 25, (95.5, 35), (0, 0))])
+    assert detect_shots(log, FPS, 120, 70).empty
+
+
+def test_pass_towards_goal_received_by_teammate_is_not_a_shot():
+    # player 5 at (75.5, 41) plays it fast towards the goal mouth; player 7
+    # controls it at (95.5, 37), 25 m from the goal centre: a through ball
+    log = _holds_then([(0, 25, (75.5, 41), (0, 0)),
+                       (25, 15, (75.5, 41), (33.3, -6.67)),
+                       (40, 25, (95.5, 37), (0, 0))])
+    shots = detect_shots(log, FPS, 120, 70)
+    assert shots.empty
+
+
+def test_scattered_flight_is_not_a_shot():
+    # fast towards goal but the detections zig-zag (ball in the air, false
+    # positives): no straight path, no shot
+    rng = np.random.default_rng(3)
+    log = _holds_then([(0, 25, (95.5, 35), (0, 0))])
+    for i, f in enumerate(range(25, 40)):
+        log.append(dict(frame=f, t=f / FPS, x_m=95.5 + i, y_m=35 + (4 if i % 2 else -4) + rng.normal(0, .1),
+                        owner_id=7, owner_team=0, owner_dist_m=5.0))
+    assert detect_shots(log, FPS, 120, 70).empty
