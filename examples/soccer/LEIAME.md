@@ -62,6 +62,48 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
 
 **Câmera Veo (ou outra que gira para acompanhar a jogada):** a câmera fica parada num ponto, mas mostra partes bem diferentes do campo, então uma imagem de referência só não basta. `calibracao/calibrar_veo.py` liga todos os quadros do vídeo entre si pelo fundo (arquibancada, árvores, placas), acha a posição da câmera com as linhas marcadas em alguns quadros e grava ~12 imagens de referência, cada uma com a sua calibração. Já calibrado: **Estádio Os Pioneiros (Pato Branco)**, câmera Veo na lateral, no meio do campo, a ~3,4 m da linha e ~5 m de altura (`calibracao/pioneiros_veo.json`, pontos em `pontos_pioneiros_veo.json`). Para usar, troque `ARQ_CALIBRACAO` pela linha comentada na célula 3. Se a câmera for montada em outro lugar num outro jogo, rode de novo: `python calibracao/calibrar_veo.py video.mp4 pontos.json saida.json`, marcando os pontos nos quadros daquele vídeo (quadro k = segundo 2k).
 
+## Métricas coletivas (DataGoal)
+
+`metricas_coletivas.py` calcula as métricas coletivas do DataGoal (Bedo et al., 2026,
+*Proc IMechE Part P*, doi:10.1177/17543371261455525) a partir do `football-ai-<jogo>.json`.
+Não precisa de GPU: roda no Colab depois da célula 7, ou no computador com Python.
+
+```
+python examples/soccer/metricas_coletivas.py football-ai-jogo.json metricas/ --times "Casa,Visitante"
+```
+
+No Colab, depois da célula 7:
+
+```
+!wget -q -O metricas_coletivas.py https://raw.githubusercontent.com/rodrigodezordi/sports/main/examples/soccer/metricas_coletivas.py
+!python metricas_coletivas.py "{nome}" "{PASTA}/metricas" --times "{NOMES_TIMES[0]},{NOMES_TIMES[1]}"
+```
+
+| métrica | o que é |
+|---|---|
+| centroide, distância entre centroides | posição média do time e distância até o centroide do adversário |
+| comprimento, largura, razão C/L | do jogador mais recuado ao mais avançado, e de uma lateral à outra |
+| área efetiva de jogo | área do polígono formado pelos jogadores da periferia |
+| stretch index | distância média dos jogadores ao centroide |
+| team spread | raiz da soma das distâncias ao quadrado entre todos os pares de companheiros |
+| team separateness | soma das distâncias de cada jogador ao adversário mais próximo |
+| área individual de jogo | comprimento x largura / número de jogadores |
+| distância entre setores | defesa-meio, defesa-ataque e meio-ataque. Sem saber a posição de cada um, o time é dividido em 3 linhas pela distância ao próprio gol em cada quadro |
+| campo dominado (Voronoi) | % do campo mais perto de um jogador de cada time |
+| ApEn, SampEn, Shannon | regularidade (previsibilidade) do centroide, da área e do stretch index, em janelas de 1 min. Valor menor = comportamento mais regular |
+| fase relativa | sincronia entre os centroides dos dois times (transformada de Hilbert), nos eixos longitudinal e lateral: % do tempo em fase (±30°) |
+
+Gera `metricas_por_quadro.csv`, `resumo.csv` (média, mediana, desvio, mínimo, máximo),
+`entropias.csv`, `fase_relativa.csv`, `painel_metricas.png` e `fase_relativa.png`.
+
+Cuidados:
+- A câmera não mostra o campo todo. Um quadro só conta para um time quando pelo menos 7
+  jogadores de linha dele aparecem (`--min-jogadores`). O resumo diz quantas amostras entraram.
+- O goleiro fica fora, como na literatura (`--com-goleiro` inclui).
+- Os times trocam de lado no intervalo: rode cada tempo separado com `--de` e `--ate` (segundos do vídeo).
+- Métricas individuais do estudo (distância, zonas de velocidade, sprints, elipse do jogador)
+  e a cluster phase ficaram de fora: precisam do mesmo ID para o jogador o jogo todo.
+
 ## O que este fork acrescenta à biblioteca
 
 - `sports/common/calibration.py`: `PitchCalibrator`. Calibra o campo a partir dos
@@ -77,6 +119,8 @@ Ao mudar qualquer ajuste, troque também o `NOME_JOGO`: os blocos já prontos de
   quadro é comparado primeiro com a que funcionou por último.
 - `sports/common/team_color.py`: `ColorTeamClassifier`. Separa os times pela cor da camisa,
   tirando a grama em volta do jogador, e diz quando a camisa não é de nenhum dos dois (árbitro).
+- `sports/common/collective.py`: métricas coletivas lineares e não lineares do DataGoal
+  (ver acima), testadas em `tests/test_collective.py`.
 - `sports/common/tracking.py`: `CameraMotionTracker` e `FrameMotionEstimator`. Mede o movimento da
   câmera entre quadros (fluxo óptico no fundo, como o BoT-SORT) e roda o ByteTrack com esse movimento
   desfeito, então o giro e o zoom da câmera não quebram o rastreamento.
