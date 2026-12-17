@@ -130,7 +130,7 @@ def draw_sprints(frame: np.ndarray, tracker_ids, anchors_px, kmh, sprint, tracke
     import cv2
     out = frame
     h = frame.shape[0]
-    scale = max(0.4, h / 1800)
+    scale = max(0.5, h / 1440)
     for tid, (px, py), v, on in zip(tracker_ids, anchors_px, kmh, sprint):
         if not on or not np.isfinite(v):
             continue
