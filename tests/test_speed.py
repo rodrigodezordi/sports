@@ -49,3 +49,21 @@ def test_draw_sprints_draws_label():
         kmh, sp = tr.update(tk, [3], np.array([[10 + 7 * tk, 30]]), np.array([[100 + 2 * f, 200]]))
     out = draw_sprints(frame.copy(), [3], np.array([[220, 200]]), kmh, sp, tr)
     assert sp[0] and out.sum() > 0
+
+
+def test_trail_colour_follows_speed_band():
+    from sports.common.speed import BAND_COLORS, speed_band
+    assert [speed_band(v) for v in (21, 24, 26, 28, 31, np.nan)] == [0, 1, 1, 2, 2, 0]
+    # accelerates from 18 to 32 km/h in 2 s: the trail ends red, with yellow and orange behind it
+    tr = SpeedTracker(SpeedConfig(threshold_kmh=20, trail_s=2.0))
+    t = np.arange(0, 3, 1 / FPS)
+    v = np.interp(t, [0, 1, 3], [18, 18, 32]) / 3.6
+    x = 10 + np.concatenate([[0], np.cumsum(v[1:] * np.diff(t))])
+    for f, tk in enumerate(t):
+        kmh, sp = tr.update(tk, [5], np.array([[x[f], 30]]), np.array([[50 + 3 * f, 200]]))
+    assert sp[0] and speed_band(kmh[0]) == 2
+    bands = {speed_band(k) for k in tr.trail_kmh(5)}
+    assert bands == {0, 1, 2}
+    frame = draw_sprints(np.zeros((360, 640, 3), np.uint8), [5], np.array([[320, 200]]), kmh, sp, tr)
+    for c in BAND_COLORS:
+        assert (frame == np.array(c, np.uint8)).all(axis=2).any()
